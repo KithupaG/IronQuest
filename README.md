@@ -1,0 +1,145 @@
+# Iron Quest — Strength & Caloric Deficit Tracker
+
+A full-stack personal progression dashboard for tracking strength training PRs and a caloric deficit cut. Built with React + TypeScript + Tailwind CSS on the front end, Express on the back end, and PostgreSQL for persistence.
+
+## Features
+
+### Lifts (Strength Goals)
+- Track baseline, current, and target weight/reps for each lift, including bodyweight exercises (`BW +Xkg`).
+- Progress is calculated with an Epley-style effective load score so both weight and rep increases move the bar.
+- Quick `+/-` steppers for weight and reps, plus full edit/add/delete modals.
+- PR history sparklines, XP/rank badges, category filters (Push / Pull / Legs), search, and celebration bursts on milestones.
+
+### Caloric Deficit
+- Configure a goal time period (start and end dates) and a daily calorie cap; the app computes and displays each individual day in the window.
+- Mark each day as **Hit** (stayed at or under your daily cap) or **Missed**.
+- Hit days advance the progress slider by `1 / total days`; missed days are recorded without changing the slider, so progress never drops when you miss a day.
+- Summary stats for total days, days hit, days missed, and days remaining to reach 100%.
+
+## Tech Stack
+
+| Layer | Technology |
+| --- | --- |
+| Frontend | React 18, TypeScript, Vite, Tailwind CSS, lucide-react |
+| Backend | Node.js, Express, `pg`, `dotenv`, `cors` |
+| Database | PostgreSQL 16 |
+| Dev tooling | `concurrently`, `tsc --noEmit` |
+
+## Project Structure
+
+```text
+.
+├── src/
+│   ├── App.tsx             # Main dashboard, header tabs, modals, state & persistence wiring
+│   ├── CalorieTracker.tsx  # Caloric deficit view (period setup, day grid, progress slider)
+│   ├── api.ts              # Typed fetch client for /api
+│   ├── types.ts            # Goal, HistoryEntry, CaloriePlan, CalorieDay types
+│   └── main.tsx / index.css
+├── server/
+│   ├── index.js            # Express app, REST routes, static dist serving
+│   ├── db.js               # PostgreSQL pool (reads DATABASE_URL)
+│   ├── init.js             # Migrations, seeding, goal normalization & queries
+│   ├── calories.js         # Calorie plan validation, queries & upserts
+│   ├── migrate.js / seed.js
+│   └── seed-data.js        # 12 baseline lifts
+├── db/schema.sql           # goals, goal_history, calorie_plans, calorie_days
+├── docker-compose.yml      # Local Postgres container
+├── .env.example            # Configuration template (no secrets)
+└── index.html
+```
+
+## Getting Started
+
+### Prerequisites
+- Node.js 20+ and npm
+- Docker (for the local Postgres container), or an existing PostgreSQL instance
+
+### 1. Configure environment
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env` with your own database credentials:
+
+```dotenv
+DATABASE_URL=postgres://YOUR_USER:YOUR_PASSWORD@localhost:5432/YOUR_DATABASE
+POSTGRES_USER=YOUR_USER
+POSTGRES_PASSWORD=YOUR_PASSWORD
+POSTGRES_DB=YOUR_DATABASE
+PORT=4000
+```
+
+`.env` is gitignored — never commit it. `.env.example` contains placeholders only.
+
+### 2. Start PostgreSQL
+
+```bash
+docker compose up -d db
+```
+
+The API also calls `migrate()` on startup (applies `db/schema.sql` idempotently) and seeds the 12 baseline lifts if the `goals` table is empty.
+
+### 3. Install dependencies and run
+
+```bash
+npm install
+npm run dev
+```
+
+- Web UI: http://localhost:5173
+- API: http://localhost:4000 (Vite proxies `/api` to it)
+
+For a production-style single-server run:
+
+```bash
+npm run build
+npm start
+```
+
+Then open http://localhost:4000 (Express serves `dist/` and `/api` together).
+
+## Configuration
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| `DATABASE_URL` | Yes | Postgres connection string used by `server/db.js` |
+| `POSTGRES_USER` | Docker | Username for the local Postgres container |
+| `POSTGRES_PASSWORD` | Docker | Password for the local Postgres container |
+| `POSTGRES_DB` | Docker | Database name for the local Postgres container |
+| `PORT` | No | API listen port (default `4000`) |
+| `VITE_API_URL` | No | Override the frontend API base URL (default `/api`) |
+| `API_PROXY_TARGET` | No | Override the Vite dev proxy target (default `http://localhost:4000`) |
+
+## API Reference
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/api/health` | Verify API + database connectivity |
+| `GET` | `/api/goals` | List all goals with PR history |
+| `GET` | `/api/goals/:id` | Fetch a single goal |
+| `POST` | `/api/goals` | Create/upsert a goal |
+| `PUT` | `/api/goals/:id` | Update a goal (used by steppers and edit modal) |
+| `DELETE` | `/api/goals/:id` | Delete a goal and its history |
+| `POST` | `/api/reset` | Restore the 12 seeded baseline lifts |
+| `GET` | `/api/calorie-plan` | Fetch the deficit plan and logged day statuses |
+| `PUT` | `/api/calorie-plan` | Save the period, daily calorie cap, and per-day statuses |
+| `DELETE` | `/api/calorie-plan` | Delete the deficit plan and all logged days |
+
+## npm Scripts
+
+| Script | Purpose |
+| --- | --- |
+| `npm run dev` | Run API and Vite dev server concurrently |
+| `npm run dev:server` | API server with `--watch` |
+| `npm run dev:web` | Vite dev server |
+| `npm run build` | Type-check via Vite build and produce `dist/` |
+| `npm start` | Serve built SPA + API on `PORT` |
+| `npm run typecheck` | Run `tsc --noEmit` |
+| `npm run db:migrate` | Apply `db/schema.sql` |
+| `npm run db:seed` | Seed baseline lifts if none exist |
+
+## Notes
+
+- `strength_goals_progression_tracker.tsx` at the project root is a legacy standalone single-file export; the running app is `src/App.tsx`.
+- The "Reset All Strength Progress" action only resets the 12 lifts and their PR history; it does not affect the caloric deficit plan.
