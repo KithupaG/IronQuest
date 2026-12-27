@@ -56,6 +56,7 @@ A full-stack personal progression dashboard for tracking strength training PRs a
 ├── docker-compose.yml      # Postgres + app services
 ├── .dockerfile             # App image build (multi-stage)
 ├── .dockerignore           # Docker build context exclusions
+├── .github/workflows/ci.yaml # CI: typecheck, build, GHCR image push
 ├── .env.example            # Configuration template (no secrets)
 └── index.html
 ```
@@ -166,6 +167,12 @@ Authenticated requests send `Authorization: Bearer <token>`.
 | `npm run typecheck` | Run `tsc --noEmit` |
 | `npm run db:migrate` | Apply `db/schema.sql` |
 | `npm run db:seed` | Seed baseline lifts if none exist |
+
+## CI/CD & Deployment
+
+- `.github/workflows/ci.yaml` runs on pushes to `main`: `npm ci`, `npm run typecheck`, `npm run build`, then builds and pushes a container image to GHCR.
+- On the homelab host, a small Python watcher polls `main` (or GHCR tags) and runs `docker compose pull && docker compose up -d` when a new image is available; no Kubernetes/GitOps controller is needed for this single Compose stack.
+- Point Compose's `app.image` at the GHCR image so `docker compose pull` fetches CI-built images.
 
 ## Notes
 

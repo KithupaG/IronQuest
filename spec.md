@@ -66,14 +66,20 @@ npm start              # node server/index.js (entrypoint)
 - **Graceful shutdown:** None — no `SIGTERM`/`SIGINT` handlers, no `server.close()` or `pool.end()`. Node exits on Docker's `SIGTERM` (in-flight requests may be dropped); consider adding a signal handler. `start()` calls `process.exit(1)` on startup failure.
 
 ## 8. Existing Docker Files & Gotchas
-- `docker-compose.yml`: defines `db` (`postgres:16-alpine`, `ironquest_pgdata`, `pg_isready` healthcheck, no host port mapping) and `app` (`build: .`, `image: ironquest:local`, depends on healthy `db`, publishes `${PORT:-4000}:4000`, healthcheck on `/api/health`). Good production shape (internal DB network, app exposed).
-- `.dockerfile`: present at repo root (not named `Dockerfile`). Compose uses `build: .` with no `dockerfile:` key, so `docker compose build` will look for `Dockerfile` by default — either rename `.dockerfile` to `Dockerfile` or set `build.dockerfile: .dockerfile` in Compose.
+- `docker-compose.yml`: defines `db` (`postgres:16-alpine`, `ironquest_pgdata`, `pg_isready` healthcheck, no host port mapping) and `app` (`build: .`, `image: ironquest:local`, depends on healthy `db`, publishes `${PORT:-4000}:4000`, healthcheck on `/api/health`). Good for local builds; for homelab pull-based deploys, switch `app` to the GHCR image (and remove/override `build`) so `docker compose pull && docker compose up -d` works.
+- `.dockerfile`: present at repo root (not named `Dockerfile`). Compose and the GitHub Actions Docker build default to `Dockerfile` — either rename `.dockerfile` to `Dockerfile` or set `build.dockerfile` / workflow `file:` to `.dockerfile`.
 - `.dockerignore`: present (`node_modules/`, `.git`, `.env`, `dist/`) — prevents secrets and bulky dirs from entering build context.
 - **Dockerfile issues to fix before building:**
   - Builder stage copies only `package.json`/`package-lock.json` and runs `npm ci`, but never copies source (`src/`, `index.html`, `vite.config.ts`, `tsconfig*.json`, `tailwind.config.js`, `postcss.config.js`) and never runs `npm run build`; `COPY --from=builder /app/dist ./dist` will fail because `dist/` is never produced.
   - Stage 2 uses `COPY package.json package-lock.json` with no destination (`./` missing) — invalid Dockerfile syntax.
-  - Stage 2 copies `dist/server/db` but never copies the frontend build inputs into the builder; the intended flow is: builder installs all deps + copies source + `npm run build`; runner installs prod deps only (`npm ci --omit=dev`) + copies `dist/`, `server/`, `db/`.
-  - Builder uses `node:20-alpine`, runner uses `node:22-alpine` (inconsistent; pick one, e.g. Node 20 LTS to match README).
+  - Stage 2 installs prod deps but the intended flow is: builder installs all deps + copies source + `npm run build`; runner installs prod deps only (`npm ci --omit=dev`) + copies `dist/`, `server/`, `db/`.
+  - Builder uses `node:20-alpine`, runner uses `node:22-alpine` (inconsistent; pick one, e.g. Node 20 LTS to match README, or Node 22 to match CI).
 - `npm start` is a proper production entrypoint (not a dev server), and static serving is conditional on `dist/` existing — if the build is skipped, the container starts API-only with a blank page.
 - `server/db.js` loads `.env` from the working directory; supply env vars directly in Compose rather than baking `.env` into the image (`.dockerignore` already excludes `.env`).
 - Default seeded account credentials are documented in README — rotate/remove them before exposing the app beyond a trusted LAN.
+
+## 9. CI/CD & Homelab Deployment (Planned)
+- **CI:** `.github/workflows/ci.yaml` runs on pushes to `main` (checkout, Node 22 setup, `npm ci`, `npm run typecheck`, `npm run build`), logs into GHCR with `GITHUB_TOKEN`, then builds/pushes the Docker image.
+- **Registry/image:** target is GHCR (`ghcr.io/<owner>/ironquest` or equivalent). Ensure the workflow image tags and the Compose `image:` reference match exactly (lowercase), and set `packages: write` permission (already present).
+- **Homelab deploy (no Kubernetes/GitOps):** run a small Python watcher script on the homelab host that polls `main` for new commits (or watches GHCR tags). On change, it runs `docker compose pull` then `docker compose up -d` (optionally `docker image prune`) in the app directory.
+- **Why not GitOps:** GitOps controllers (Argo CD/Flux) are Kubernetes-oriented; this app is a single Compose stack, so a pull-based watcher is simpler and sufficient.
