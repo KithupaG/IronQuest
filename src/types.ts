@@ -33,3 +33,32 @@ export interface CaloriePlan {
   dailyCalorieGoal: number;
   days: CalorieDay[];
 }
+
+export interface User {
+  id: number;
+  username: string;
+}
+
+export interface AuthResult {
+  token: string;
+  user: User;
+}
+
+export interface UserSummary extends User {
+  createdAt: string;
+  goalCount: number;
+  overallPct: number;
+  completedCount: number;
+  caloriePlan: {
+    dailyCalorieGoal: number;
+    totalDays: number;
+    hitDays: number;
+    progressPct: number;
+  } | null;
+}
+
+export interface UserStats {
+  user: User;
+  goals: Goal[];
+  caloriePlan: CaloriePlan | null;
+}

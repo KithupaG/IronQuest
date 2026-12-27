@@ -89,6 +89,7 @@ function weekdayLabel(dateStr: string): string {
 
 interface CalorieTrackerProps {
   plan: CaloriePlan | null;
+  readOnly?: boolean;
   onSavePlan: (plan: CaloriePlan) => void;
   onDeletePlan: () => void;
   onNotify: (message: string, isMilestone?: boolean) => void;
@@ -96,6 +97,7 @@ interface CalorieTrackerProps {
 
 export default function CalorieTracker({
   plan,
+  readOnly = false,
   onSavePlan,
   onDeletePlan,
   onNotify
@@ -161,7 +163,7 @@ export default function CalorieTracker({
 
   const handleSavePlan = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formValid) return;
+    if (readOnly || !formValid) return;
 
     const keptStatuses = statusByDate;
     const days = enumerateDates(form.startDate, form.endDate)
@@ -181,7 +183,7 @@ export default function CalorieTracker({
   };
 
   const handleDayStatus = (date: string, status: CalorieDayStatus) => {
-    if (!plan) return;
+    if (readOnly || !plan) return;
     const nextStatus: CalorieDayStatus | undefined =
       statusByDate.get(date) === status ? undefined : status;
 
@@ -361,11 +363,12 @@ export default function CalorieTracker({
               <input
                 type="date"
                 required
+                readOnly={readOnly}
                 value={form.startDate}
                 onChange={(e) =>
                   setForm({ ...form, startDate: e.target.value })
                 }
-                className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-400 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none"
+                className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-400 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none disabled:opacity-70"
               />
             </div>
 
@@ -376,9 +379,10 @@ export default function CalorieTracker({
               <input
                 type="date"
                 required
+                readOnly={readOnly}
                 value={form.endDate}
                 onChange={(e) => setForm({ ...form, endDate: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-400 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none"
+                className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-400 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none disabled:opacity-70"
               />
             </div>
 
@@ -396,6 +400,7 @@ export default function CalorieTracker({
               <input
                 type="number"
                 required
+                readOnly={readOnly}
                 min="300"
                 max="10000"
                 step="50"
@@ -403,7 +408,7 @@ export default function CalorieTracker({
                 onChange={(e) =>
                   setForm({ ...form, dailyCalorieGoal: e.target.value })
                 }
-                className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-400 rounded-xl px-3.5 py-2.5 text-sm font-bold text-white focus:outline-none"
+                className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-400 rounded-xl px-3.5 py-2.5 text-sm font-bold text-white focus:outline-none disabled:opacity-70"
               />
               <p className="text-[11px] text-slate-500 mt-1.5">
                 Stay at or under this cap to hit a day.
@@ -414,6 +419,13 @@ export default function CalorieTracker({
               <p className="text-xs font-semibold text-rose-400">{formError}</p>
             )}
 
+            {readOnly && (
+              <p className="text-xs text-slate-400 pt-1">
+                Read-only view. Log in as the owner to edit this plan.
+              </p>
+            )}
+
+            {!readOnly && (
             <div className="flex items-center gap-2 pt-2">
               <button
                 type="submit"
@@ -434,6 +446,7 @@ export default function CalorieTracker({
                 </button>
               )}
             </div>
+            )}
           </form>
         </section>
 
@@ -478,11 +491,13 @@ export default function CalorieTracker({
             </div>
           ) : (
             <>
-              <p className="text-[11px] text-slate-500 mt-3 mb-4 flex items-center gap-1.5">
-                <Zap className="w-3.5 h-3.5 text-amber-400" />
-                Hit advances the progress slider · Miss records the day without
-                changing it · Click an active button again to clear.
-              </p>
+              {!readOnly && (
+                <p className="text-[11px] text-slate-500 mt-3 mb-4 flex items-center gap-1.5">
+                  <Zap className="w-3.5 h-3.5 text-amber-400" />
+                  Hit advances the progress slider · Miss records the day without
+                  changing it · Click an active button again to clear.
+                </p>
+              )}
               <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-7 gap-2">
                 {dayDates.map((date) => {
                   const status = statusByDate.get(date);
@@ -534,6 +549,15 @@ export default function CalorieTracker({
                       >
                         {dayNumber}
                       </span>
+                      {readOnly ? (
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                          {status === 'hit'
+                            ? 'Hit'
+                            : status === 'missed'
+                            ? 'Missed'
+                            : '—'}
+                        </span>
+                      ) : (
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
@@ -562,6 +586,7 @@ export default function CalorieTracker({
                           <X className="w-3.5 h-3.5 stroke-[3]" />
                         </button>
                       </div>
+                      )}
                     </div>
                   );
                 })}

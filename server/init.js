@@ -51,12 +51,18 @@ export function rowToGoal(row, historyRows) {
   };
 }
 
-export async function fetchGoals(client = pool) {
+export async function fetchGoals(userId, client = pool) {
   const goalsRes = await client.query(
-    'SELECT * FROM goals ORDER BY sort_order ASC, created_at ASC, id ASC'
+    `SELECT * FROM goals WHERE user_id = $1
+      ORDER BY sort_order ASC, created_at ASC, id ASC`,
+    [userId]
   );
   const histRes = await client.query(
-    'SELECT * FROM goal_history ORDER BY goal_id ASC, position ASC, id ASC'
+    `SELECT h.* FROM goal_history h
+       JOIN goals g ON g.id = h.goal_id
+      WHERE g.user_id = $1
+      ORDER BY h.goal_id ASC, h.position ASC, h.id ASC`,
+    [userId]
   );
 
   const byGoal = new Map();
@@ -68,8 +74,11 @@ export async function fetchGoals(client = pool) {
   return goalsRes.rows.map((row) => rowToGoal(row, byGoal.get(row.id) || []));
 }
 
-export async function fetchGoal(id, client = pool) {
-  const goalRes = await client.query('SELECT * FROM goals WHERE id = $1', [id]);
+export async function fetchGoal(id, userId, client = pool) {
+  const goalRes = await client.query(
+    'SELECT * FROM goals WHERE id = $1 AND user_id = $2',
+    [id, userId]
+  );
   if (goalRes.rows.length === 0) return null;
 
   const histRes = await client.query(
@@ -128,33 +137,39 @@ async function writeHistory(client, goalId, history) {
   }
 }
 
-/** Insert a goal (and its history) or update it if the id already exists. */
-export async function upsertGoal(goal) {
+/** Insert a goal (and its history) or update it if the id already exists for this user. */
+export async function upsertGoal(goal, userId) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
 
     const existing = await client.query(
-      'SELECT sort_order FROM goals WHERE id = $1',
+      'SELECT user_id, sort_order FROM goals WHERE id = $1',
       [goal.id]
     );
+    if (existing.rows.length > 0 && existing.rows[0].user_id !== userId) {
+      const err = new Error('You cannot modify another user\'s goal');
+      err.statusCode = 403;
+      throw err;
+    }
     let sortOrder;
     if (existing.rows.length > 0) {
       sortOrder = existing.rows[0].sort_order;
     } else {
       // New goals float to the top of the list, matching the UI's behavior.
       const minRes = await client.query(
-        'SELECT COALESCE(MIN(sort_order), 1) - 1 AS next_order FROM goals'
+        'SELECT COALESCE(MIN(sort_order), 1) - 1 AS next_order FROM goals WHERE user_id = $1',
+        [userId]
       );
       sortOrder = minRes.rows[0].next_order;
     }
 
     await client.query(
       `INSERT INTO goals (
-         id, name, category, muscle_group, is_bodyweight,
+         id, user_id, name, category, muscle_group, is_bodyweight,
          baseline_weight, baseline_reps, current_weight, current_reps,
          target_weight, target_reps, sort_order
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
        ON CONFLICT (id) DO UPDATE SET
          name = EXCLUDED.name,
          category = EXCLUDED.category,
@@ -166,9 +181,11 @@ export async function upsertGoal(goal) {
          current_reps = EXCLUDED.current_reps,
          target_weight = EXCLUDED.target_weight,
          target_reps = EXCLUDED.target_reps,
-         updated_at = now()`,
+         updated_at = now()
+       WHERE goals.user_id = EXCLUDED.user_id`,
       [
         goal.id,
+        userId,
         goal.name,
         goal.category,
         goal.muscleGroup,
@@ -193,22 +210,29 @@ export async function upsertGoal(goal) {
     client.release();
   }
 
-  return fetchGoal(goal.id);
+  const saved = await fetchGoal(goal.id, userId);
+  if (!saved) {
+    const err = new Error('Goal not found for this user');
+    err.statusCode = 404;
+    throw err;
+  }
+  return saved;
 }
 
 /** Insert the 12 baseline lifts with their starting history. */
-export async function seedGoals() {
+export async function seedGoals(userId, idPrefix = '') {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     for (let i = 0; i < INITIAL_GOALS.length; i++) {
       const g = INITIAL_GOALS[i];
+      const id = `${idPrefix}${g.id}`;
       await client.query(
         `INSERT INTO goals (
-           id, name, category, muscle_group, is_bodyweight,
+           id, user_id, name, category, muscle_group, is_bodyweight,
            baseline_weight, baseline_reps, current_weight, current_reps,
            target_weight, target_reps, sort_order
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
          ON CONFLICT (id) DO UPDATE SET
            name = EXCLUDED.name,
            category = EXCLUDED.category,
@@ -221,9 +245,11 @@ export async function seedGoals() {
            target_weight = EXCLUDED.target_weight,
            target_reps = EXCLUDED.target_reps,
            sort_order = EXCLUDED.sort_order,
-           updated_at = now()`,
+           updated_at = now()
+         WHERE goals.user_id = EXCLUDED.user_id`,
         [
-          g.id,
+          id,
+          userId,
           g.name,
           g.category,
           g.muscleGroup,
@@ -237,7 +263,7 @@ export async function seedGoals() {
           i,
         ]
       );
-      await writeHistory(client, g.id, g.history);
+      await writeHistory(client, id, g.history);
     }
     await client.query('COMMIT');
   } catch (err) {
@@ -248,9 +274,11 @@ export async function seedGoals() {
   }
 }
 
-/** Wipe every goal and restore the original baseline data. */
-export async function resetGoals() {
-  await pool.query('TRUNCATE goal_history, goals RESTART IDENTITY');
-  await seedGoals();
-  return fetchGoals();
+/** Wipe every goal for a user and restore the original baseline data. */
+export async function resetGoals(userId) {
+  const sample = await pool.query('SELECT id FROM goals WHERE user_id = $1 LIMIT 1', [userId]);
+  const prefix = sample.rows[0]?.id.startsWith(`u${userId}-`) ? `u${userId}-` : '';
+  await pool.query('DELETE FROM goals WHERE user_id = $1', [userId]);
+  await seedGoals(userId, prefix);
+  return fetchGoals(userId);
 }

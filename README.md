@@ -4,6 +4,12 @@ A full-stack personal progression dashboard for tracking strength training PRs a
 
 ## Features
 
+### Accounts & Read-only Sharing
+- Sign up or log in with a username and password (sessions stored in Postgres, passwords hashed with scrypt).
+- The homepage lists all registered users with strength and deficit summaries; anyone can view a user's stats read-only.
+- Only the logged-in account owner can modify their own lifts and caloric deficit plan.
+- The seeded default account is `Kithupa` / `Kithupa` with the existing 12 lifts and caloric deficit plan assigned to it.
+
 ### Lifts (Strength Goals)
 - Track baseline, current, and target weight/reps for each lift, including bodyweight exercises (`BW +Xkg`).
 - Progress is calculated with an Epley-style effective load score so both weight and rep increases move the bar.
@@ -30,19 +36,23 @@ A full-stack personal progression dashboard for tracking strength training PRs a
 ```text
 .
 ├── src/
-│   ├── App.tsx             # Main dashboard, header tabs, modals, state & persistence wiring
+│   ├── App.tsx             # App shell, auth state, header, homepage navigation
+│   ├── UsersHome.tsx       # Homepage list of registered users
+│   ├── AuthModal.tsx       # Login / signup form
+│   ├── StatsDashboard.tsx  # Strength dashboard (editable for owner, read-only for others)
 │   ├── CalorieTracker.tsx  # Caloric deficit view (period setup, day grid, progress slider)
 │   ├── api.ts              # Typed fetch client for /api
-│   ├── types.ts            # Goal, HistoryEntry, CaloriePlan, CalorieDay types
+│   ├── types.ts            # Goal, HistoryEntry, CaloriePlan, User types
 │   └── main.tsx / index.css
 ├── server/
 │   ├── index.js            # Express app, REST routes, static dist serving
 │   ├── db.js               # PostgreSQL pool (reads DATABASE_URL)
+│   ├── auth.js             # Password hashing, sessions, default user, auth middleware
 │   ├── init.js             # Migrations, seeding, goal normalization & queries
 │   ├── calories.js         # Calorie plan validation, queries & upserts
 │   ├── migrate.js / seed.js
 │   └── seed-data.js        # 12 baseline lifts
-├── db/schema.sql           # goals, goal_history, calorie_plans, calorie_days
+├── db/schema.sql           # users, sessions, goals, goal_history, calorie_plans, calorie_days
 ├── docker-compose.yml      # Local Postgres container
 ├── .env.example            # Configuration template (no secrets)
 └── index.html
@@ -116,15 +126,23 @@ Then open http://localhost:4000 (Express serves `dist/` and `/api` together).
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/api/health` | Verify API + database connectivity |
-| `GET` | `/api/goals` | List all goals with PR history |
-| `GET` | `/api/goals/:id` | Fetch a single goal |
-| `POST` | `/api/goals` | Create/upsert a goal |
-| `PUT` | `/api/goals/:id` | Update a goal (used by steppers and edit modal) |
-| `DELETE` | `/api/goals/:id` | Delete a goal and its history |
-| `POST` | `/api/reset` | Restore the 12 seeded baseline lifts |
-| `GET` | `/api/calorie-plan` | Fetch the deficit plan and logged day statuses |
-| `PUT` | `/api/calorie-plan` | Save the period, daily calorie cap, and per-day statuses |
-| `DELETE` | `/api/calorie-plan` | Delete the deficit plan and all logged days |
+| `POST` | `/api/auth/signup` | Create an account (returns `token` and `user`) |
+| `POST` | `/api/auth/login` | Log in (returns `token` and `user`) |
+| `POST` | `/api/auth/logout` | Invalidate the current session token |
+| `GET` | `/api/auth/me` | Get the authenticated user |
+| `GET` | `/api/users` | List registered users with stats summaries (public) |
+| `GET` | `/api/users/:username/stats` | View a user's goals and deficit plan (public, read-only) |
+| `GET` | `/api/goals` | List the logged-in user's goals with PR history |
+| `GET` | `/api/goals/:id` | Fetch one of the logged-in user's goals |
+| `POST` | `/api/goals` | Create/upsert a goal for the logged-in user |
+| `PUT` | `/api/goals/:id` | Update one of the logged-in user's goals |
+| `DELETE` | `/api/goals/:id` | Delete one of the logged-in user's goals and its history |
+| `POST` | `/api/reset` | Restore the logged-in user's 12 baseline lifts |
+| `GET` | `/api/calorie-plan` | Fetch the logged-in user's deficit plan |
+| `PUT` | `/api/calorie-plan` | Save the logged-in user's period, cap, and day statuses |
+| `DELETE` | `/api/calorie-plan` | Delete the logged-in user's deficit plan |
+
+Authenticated requests send `Authorization: Bearer <token>`.
 
 ## npm Scripts
 

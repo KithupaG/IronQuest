@@ -1,3 +1,23 @@
+CREATE TABLE IF NOT EXISTS users (
+  id              SERIAL PRIMARY KEY,
+  username        TEXT NOT NULL,
+  password_hash   TEXT NOT NULL,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_lower
+  ON users (lower(username));
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token           TEXT PRIMARY KEY,
+  user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at      TIMESTAMPTZ NOT NULL,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_user
+  ON sessions (user_id);
+
 CREATE TABLE IF NOT EXISTS goals (
   id              TEXT PRIMARY KEY,
   name            TEXT NOT NULL,
@@ -44,3 +64,16 @@ CREATE TABLE IF NOT EXISTS calorie_days (
   updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (plan_id, day_date)
 );
+
+ALTER TABLE goals ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id) ON DELETE CASCADE;
+ALTER TABLE calorie_plans ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id) ON DELETE CASCADE;
+ALTER TABLE calorie_days ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id) ON DELETE CASCADE;
+
+CREATE INDEX IF NOT EXISTS idx_goals_user
+  ON goals (user_id, sort_order);
+
+CREATE INDEX IF NOT EXISTS idx_calorie_plans_user
+  ON calorie_plans (user_id);
+
+CREATE INDEX IF NOT EXISTS idx_calorie_days_user
+  ON calorie_days (user_id, day_date);

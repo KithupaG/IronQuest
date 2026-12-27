@@ -75,7 +75,6 @@ export function normalizeCaloriePlan(input = {}) {
   }
 
   return {
-    id: PLAN_ID,
     startDate,
     endDate,
     dailyCalorieGoal: Math.round(dailyCalorieGoal),
@@ -85,23 +84,23 @@ export function normalizeCaloriePlan(input = {}) {
   };
 }
 
-export async function fetchCaloriePlan() {
+export async function fetchCaloriePlan(userId) {
   const planRes = await pool.query(
     `SELECT id,
             to_char(start_date, 'YYYY-MM-DD') AS start_date,
             to_char(end_date, 'YYYY-MM-DD') AS end_date,
             daily_calorie_goal
-       FROM calorie_plans WHERE id = $1`,
-    [PLAN_ID]
+       FROM calorie_plans WHERE user_id = $1`,
+    [userId]
   );
   if (planRes.rows.length === 0) return null;
 
+  const row = planRes.rows[0];
   const daysRes = await pool.query(
     `SELECT to_char(day_date, 'YYYY-MM-DD') AS day_date, status
        FROM calorie_days WHERE plan_id = $1 ORDER BY day_date ASC`,
-    [PLAN_ID]
+    [row.id]
   );
-  const row = planRes.rows[0];
   return {
     id: row.id,
     startDate: row.start_date,
@@ -111,26 +110,32 @@ export async function fetchCaloriePlan() {
   };
 }
 
-export async function upsertCaloriePlan(plan) {
+export async function upsertCaloriePlan(plan, userId) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    const existing = await pool.query(
+      'SELECT id FROM calorie_plans WHERE user_id = $1',
+      [userId]
+    );
+    const planId = existing.rows[0]?.id || `u${userId}-${PLAN_ID}`;
     await client.query(
-      `INSERT INTO calorie_plans (id, start_date, end_date, daily_calorie_goal)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO calorie_plans (id, user_id, start_date, end_date, daily_calorie_goal)
+       VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT (id) DO UPDATE SET
          start_date = EXCLUDED.start_date,
          end_date = EXCLUDED.end_date,
          daily_calorie_goal = EXCLUDED.daily_calorie_goal,
-         updated_at = now()`,
-      [plan.id, plan.startDate, plan.endDate, plan.dailyCalorieGoal]
+         updated_at = now()
+       WHERE calorie_plans.user_id = EXCLUDED.user_id`,
+      [planId, userId, plan.startDate, plan.endDate, plan.dailyCalorieGoal]
     );
-    await client.query('DELETE FROM calorie_days WHERE plan_id = $1', [plan.id]);
+    await client.query('DELETE FROM calorie_days WHERE plan_id = $1', [planId]);
     for (const day of plan.days) {
       await client.query(
-        `INSERT INTO calorie_days (plan_id, day_date, status)
-         VALUES ($1, $2, $3)`,
-        [plan.id, day.date, day.status]
+        `INSERT INTO calorie_days (plan_id, user_id, day_date, status)
+         VALUES ($1, $2, $3, $4)`,
+        [planId, userId, day.date, day.status]
       );
     }
     await client.query('COMMIT');
@@ -140,9 +145,10 @@ export async function upsertCaloriePlan(plan) {
   } finally {
     client.release();
   }
-  return fetchCaloriePlan();
+  return fetchCaloriePlan(userId);
 }
 
-export async function deleteCaloriePlan() {
-  await pool.query('DELETE FROM calorie_plans WHERE id = $1', [PLAN_ID]);
+export async function deleteCaloriePlan(userId) {
+  await pool.query('DELETE FROM calorie_days WHERE user_id = $1', [userId]);
+  await pool.query('DELETE FROM calorie_plans WHERE user_id = $1', [userId]);
 }
