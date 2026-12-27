@@ -53,7 +53,9 @@ A full-stack personal progression dashboard for tracking strength training PRs a
 │   ├── migrate.js / seed.js
 │   └── seed-data.js        # 12 baseline lifts
 ├── db/schema.sql           # users, sessions, goals, goal_history, calorie_plans, calorie_days
-├── docker-compose.yml      # Local Postgres container
+├── docker-compose.yml      # Postgres + app services
+├── .dockerfile             # App image build (multi-stage)
+├── .dockerignore           # Docker build context exclusions
 ├── .env.example            # Configuration template (no secrets)
 └── index.html
 ```
@@ -89,6 +91,14 @@ docker compose up -d db
 ```
 
 The API also calls `migrate()` on startup (applies `db/schema.sql` idempotently) and seeds the 12 baseline lifts if the `goals` table is empty.
+
+### 2b. Run with Docker Compose (app + db)
+
+```bash
+docker compose up -d --build
+```
+
+This builds the app image and starts both services. Compose waits for a healthy Postgres before starting the app. Set `DATABASE_URL` to use the Compose DB host `db` (not `localhost`), e.g. `postgres://YOUR_USER:YOUR_PASSWORD@db:5432/YOUR_DATABASE`. The app is exposed on `${PORT:-4000}` and serves the built SPA + `/api` together.
 
 ### 3. Install dependencies and run
 
